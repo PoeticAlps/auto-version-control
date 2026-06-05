@@ -1,0 +1,32 @@
+use_default_settings: true
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "zh-CN"
+  formats:
+    - html
+    - json
+engines:
+  - name: baidu
+    engine: baidu
+    shortcut: bd
+    disabled: false
+  - name: bing
+    engine: bing
+    shortcut: bi
+    disabled: false
+  - name: google
+    engine: google
+    shortcut: go
+    disabled: false
+  - name: duckduckgo
+    engine: duckduckgo
+    shortcut: ddg
+    disabled: false
+  - name: wikipedia
+    engine: wikipedia
+    shortcut: wp
+    disabled: false

@@ -1,17 +1,21 @@
-# Auto Version Control
-自动版本控制系统 - 文件变动自动存档
+# Auto Version Control + 本地搜索
+自动版本控制系统 + 本地联网搜索
 
-## 使用方式
-- **自动**：后台监听，文件改动即自动commit
-- **手动**：运行 `./git-save.sh "说明"` 立即存档
-- **查看历史**：运行 `./git-log.sh`
-- **恢复**：`git checkout <commit-hash> -- <file>`
-
-## 命令
+## 版本管理
 | 命令 | 说明 |
 |------|------|
 | `./git-save.sh "描述"` | 手动存档 |
 | `./git-log.sh` | 查看提交历史 |
 | `./git-start.sh` | 启动自动监听 |
-| `./git-stop.sh` | 停止自动监听 |
-| `./git-diff.sh` | 查看未提交改动 |
+| `./git-stop.sh` | 停止监听 |
+
+## 本地搜索（无需API Key）
+| 命令 | 说明 |
+|------|------|
+| `python3 search.py "关键词"` | 百度搜索 |
+| `python3 search.py "关键词" 10 bing` | 必应搜索 |
+| `python3 scraper.py "网址"` | 抓取网页全文 |
+| `python3 scraper.py "网址" "h1"` | 抓取指定标签 |
+
+## 远程仓库
+https://github.com/PoeticAlps/auto-version-control
