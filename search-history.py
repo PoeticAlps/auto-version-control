@@ -28,7 +28,14 @@ def main():
     
     for i, item in enumerate(history[:num], 1):
         print(f"{i}. {item['query']}")
-        print(f"   时间: {item['time']} | 结果: {item['count']}条")
+        src = item.get('source', '?')
+        eng = item.get('engine', '?')
+        print(f"   时间: {item['time']} | 结果: {item['count']}条 | 路径: {src} | 引擎: {eng}")
+        urls = item.get('urls') or []
+        for u in urls[:3]:
+            print(f"   🔗 {u[:80]}")
+        if len(urls) > 3:
+            print(f"   ... 等共 {len(urls)} 条URL")
         print()
     
     print("=" * 50)

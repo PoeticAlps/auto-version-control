@@ -4,3 +4,13 @@
 node_modules/
 __pycache__/
 *.pyc
+
+# 运行时产物（不入库）
+auto-commit.log
+search_history.json
+.auto-commit.pid
+*.db
+*.sqlite
+*.sqlite3
+venv/
+.venv/
