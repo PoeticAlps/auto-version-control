@@ -7,7 +7,14 @@
 import sys
 import urllib.request
 import re
+from pathlib import Path
 from html import unescape
+
+# 保证无论从哪个目录调用都能 import 到同目录的 webutil
+BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+from webutil import decode_response  # noqa: E402
 
 def fetch(url, selector=None):
     """抓取网页内容"""
@@ -15,10 +22,10 @@ def fetch(url, selector=None):
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
         'Accept-Language': 'zh-CN,zh;q=0.9',
     })
-    
+
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            html = resp.read().decode('utf-8', errors='ignore')
+            html = decode_response(resp)
         
         if selector:
             # 简单的正则选择器

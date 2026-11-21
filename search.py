@@ -25,6 +25,11 @@ SEARXNG_URL = os.environ.get('SEARXNG_URL', 'http://127.0.0.1:8888')
 BASE_DIR = Path(__file__).resolve().parent
 HISTORY_FILE = BASE_DIR / "search_history.json"
 
+# 保证无论从哪个目录调用都能 import 到同目录的 webutil
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+from webutil import decode_response  # noqa: E402
+
 SEARCH_ENGINES = {
     'baidu': '百度',
     'bing': '必应',
@@ -58,7 +63,7 @@ def search_searxng(query, num=5, engine=None):
     req = urllib.request.Request(url, headers=get_headers())
     try:
         with urllib.request.urlopen(req, timeout=6) as resp:
-            raw = resp.read().decode('utf-8', errors='ignore')
+            raw = decode_response(resp)
         data = json.loads(raw)
     except Exception as e:
         print(f"⚠️  SearXNG({SEARXNG_URL}) 不可用: {e}", file=sys.stderr)
@@ -75,9 +80,13 @@ def search_searxng(query, num=5, engine=None):
             'source': source,
         })
 
-    # 指定了具体引擎但 SearXNG 上没有该引擎的结果 → 降级直抓更有效
-    if not results and engine in SEARCH_ENGINES:
-        print(f"⚠️  SearXNG 无引擎 {engine} 的结果", file=sys.stderr)
+    # SearXNG 返回空结果集 → 降级直抓（爬虫常能抓到更多）
+    # 注意与"服务不可用"区分：不可用走上面的异常分支，这里是"连上了但没结果"
+    if not results:
+        if engine in SEARCH_ENGINES:
+            print(f"⚠️  SearXNG 上没有 {engine} 引擎的结果，降级到直抓", file=sys.stderr)
+        else:
+            print("⚠️  SearXNG 返回 0 条结果，降级到直抓", file=sys.stderr)
         return None
     return results
 
@@ -89,7 +98,7 @@ def search_baidu(query, num=5):
     req = urllib.request.Request(url, headers=get_headers())
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            html = resp.read().decode('utf-8', errors='ignore')
+            html = decode_response(resp)
 
         results = []
         # 模式1: 标准结果（百度返回的多是 /link?url=... 跳转链，保留并标注）
@@ -120,7 +129,7 @@ def search_bing(query, num=5):
     req = urllib.request.Request(url, headers=get_headers())
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            html = resp.read().decode('utf-8', errors='ignore')
+            html = decode_response(resp)
 
         results = []
         # b_algo 的 li 可能带额外属性（data-id 等），属性后须容错
@@ -148,7 +157,7 @@ def search_sogou(query, num=5):
     req = urllib.request.Request(url, headers=get_headers())
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            html = resp.read().decode('utf-8', errors='ignore')
+            html = decode_response(resp)
 
         results = []
         # 搜狗结果链接在 h3 > a 的 href 中，多为站内相对跳转 /link?url=...
@@ -218,7 +227,17 @@ def main():
         sys.exit(1)
 
     query = sys.argv[1]
-    num = int(sys.argv[2]) if len(sys.argv) > 2 else 5
+    num = 5
+    if len(sys.argv) > 2:
+        try:
+            num = int(sys.argv[2])
+        except ValueError:
+            print(f"❌ 数量必须是整数: {sys.argv[2]}")
+            print("   用法: python3 search.py '搜索内容' [数量] [引擎]")
+            sys.exit(1)
+        if num < 1:
+            print("❌ 数量必须 ≥ 1")
+            sys.exit(1)
     engine = sys.argv[3] if len(sys.argv) > 3 else 'baidu'
 
     if engine != 'all' and engine not in SEARCH_ENGINES:

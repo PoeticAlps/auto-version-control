@@ -32,7 +32,8 @@
 **搜索路径自动选择**：
 
 1. **优先 SearXNG**：`search.py` 每次先探测本地 SearXNG（默认 `http://127.0.0.1:8888`，可用环境变量 `SEARXNG_URL` 覆盖），调用其 JSON API 拿真实 URL、多引擎聚合结果，无反爬。
-2. **自动降级爬虫**：SearXNG 连接拒绝或返回非 JSON 时，自动降级为百度/必应/搜狗 HTML 正则直抓（stderr 提示）。降级路径下百度/搜狗返回的站内跳转链接会标注 `(跳转链)`。
+2. **自动降级爬虫**：SearXNG 连接拒绝、返回非 JSON 或**返回 0 条结果**时，自动降级为百度/必应/搜狗 HTML 正则直抓（stderr 提示区分「服务不可用」与「引擎无结果」）。降级路径下百度/搜狗返回的站内跳转链接会标注 `(跳转链)`。
+3. **按 charset 解码**：网页正文优先按响应头 `Content-Type` 的 charset 解码，其次回退 HTML `<meta charset>`，最后回退 UTF-8 —— GBK/GB2312 中文站点不再乱码。
 
 每次搜索都会写入**脚本同目录**的 `search_history.json`（该文件已 gitignore，不入库；写入采用「先写 `.tmp` 再原子替换」的方式，避免写到一半崩溃损坏历史文件），记录包含：时间、请求引擎、搜索路径（searxng / crawler）、结果数和**结果 URL 列表**，可用 `search-history.py` 回查。历史文件损坏时 `search-history.py` 会给出提示与重置方法，不会抛栈。
 
