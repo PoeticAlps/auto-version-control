@@ -16,12 +16,9 @@ BACKOFF="${AUTO_COMMIT_BACKOFF:-60}"
 case "$MAX_FAILS" in ''|*[!0-9]*) MAX_FAILS=3 ;; esac
 case "$BACKOFF" in ''|*[!0-9]*) BACKOFF=60 ;; esac
 
-# 运行时产物排除清单
-# 1) 检测侧: 从 git status --porcelain 输出中过滤（配合 .gitignore 双保险）
-#    边界含空格类字符，兼容行首状态码前缀（如 "?? dummy.db"、"M  auto-commit.log"）
-EXCLUDE_RE='(^|[/[:space:]])(search_history\.json|auto-commit\.log|\.auto-commit\.pid|[^/]*\.db|[^/]*\.sqlite[0-9]*|__pycache__|venv|\.venv)(/|$)'
-# 2) 暂存侧: git add 时用 exclude pathspec 排除（对已被误跟踪的运行时产物也有效）
-STAGE_EXCLUDES=(search_history.json auto-commit.log .auto-commit.pid '*.db' '*.sqlite' '*.sqlite3' venv .venv)
+# 运行时产物排除清单（检测侧 / 暂存侧 / 手动存档三处共用，来源: exclude-common.sh）
+# shellcheck source=exclude-common.sh
+source "$(dirname "$0")/exclude-common.sh"
 
 # 检查是否已在运行
 if [ -f "$PID_FILE" ]; then
@@ -81,9 +78,7 @@ current_state() {
             sleep 2  # 防抖：等编辑器/脚本写完
             ADD_ARGS=(add -A -- .)
             for p in "${STAGE_EXCLUDES[@]}"; do
-                # 必须用 glob magic：字面量 :(exclude) 命中被 .gitignore 忽略的文件时
-                # git add 会直接报错退出（导致自动提交整体失效），且无法覆盖目录内文件
-                ADD_ARGS+=(":(exclude,glob)**/$p" ":(exclude,glob)**/$p/**")
+                ADD_ARGS+=("$p")   # 排除路径已在 exclude-common.sh 统一生成
             done
             if git "${ADD_ARGS[@]}"; then
                 if ! git diff --cached --quiet; then

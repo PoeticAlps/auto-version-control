@@ -17,7 +17,7 @@
 
 **自动监听原理（跨平台）**：`git-start.sh` 用 `git status --porcelain` 轮询检测变化（比 md5 全文件扫描更准，且 macOS / Linux 通用），发现变化后防抖 2 秒再自动 `git commit`，日志写入 `auto-commit.log`。
 
-**运行时产物排除**：自动提交时排除 `search_history.json`、`auto-commit.log`、`.auto-commit.pid`、`*.db`、`venv/` 等运行时产物（脚本内 pathspec 排除 + `.gitignore` 双保险），这些文件不会被自动 commit 进仓库。
+**运行时产物排除**：自动提交与手动存档统一排除 `search_history.json`、`auto-commit.log`、`.auto-commit.pid`、`*.db`、`*.sqlite`、`*.sqlite3`、`__pycache__/`、`venv/` 等运行时产物（脚本内 pathspec 排除 + `.gitignore` 双保险）。三处排除清单统一来自 `exclude-common.sh`，这些文件不会被提交进仓库。
 
 ## 二、聚合搜索（无需 API Key）
 
