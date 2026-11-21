@@ -10,6 +10,12 @@ case "$INTERVAL" in
     ''|*[!0-9]*) INTERVAL=5 ;;
 esac
 
+# 失败退避参数：连续失败达上限后退避等待，避免刷日志/死循环（可用环境变量覆盖）
+MAX_FAILS="${AUTO_COMMIT_MAX_FAILS:-3}"
+BACKOFF="${AUTO_COMMIT_BACKOFF:-60}"
+case "$MAX_FAILS" in ''|*[!0-9]*) MAX_FAILS=3 ;; esac
+case "$BACKOFF" in ''|*[!0-9]*) BACKOFF=60 ;; esac
+
 # 运行时产物排除清单
 # 1) 检测侧: 从 git status --porcelain 输出中过滤（配合 .gitignore 双保险）
 #    边界含空格类字符，兼容行首状态码前缀（如 "?? dummy.db"、"M  auto-commit.log"）
@@ -24,6 +30,19 @@ if [ -f "$PID_FILE" ]; then
         echo "⚠️  自动监听已在运行 (PID: $OLD_PID)"
         exit 0
     fi
+fi
+
+# 启动即校验提交身份：缺失 user.email/user.name 时 git commit 必然失败，
+# 与其让自动提交静默失效，不如启动即报错退出
+MISSING_CFG=""
+[ -n "$(git config user.email 2>/dev/null)" ] || MISSING_CFG="$MISSING_CFG user.email"
+[ -n "$(git config user.name 2>/dev/null)" ] || MISSING_CFG="$MISSING_CFG user.name"
+if [ -n "$MISSING_CFG" ]; then
+    echo "❌ 缺少 git 提交身份配置:$MISSING_CFG" >&2
+    echo "   自动提交无法工作，请先执行:" >&2
+    echo "     git config user.email \"you@example.com\"" >&2
+    echo "     git config user.name \"Your Name\"" >&2
+    exit 1
 fi
 
 # 跨平台哈希兜底：macOS/BSD 的 md5 -q，Linux/GNU 的 md5sum，都没有则原样透传
@@ -50,25 +69,59 @@ current_state() {
 
 # 启动后台轮询监听
 (
-    LAST_STATE=""
+    # 基线视为 "clean"：启动时若工作区已有未提交改动（上次提交失败遗留等），
+    # 会在第一轮就补提交，避免"重启监听后永久卡住"
+    LAST_STATE="clean"
+    FAIL_COUNT=0
     while true; do
         CURRENT_STATE=$(current_state)
-        # 首轮只记基线；之后状态有变化且非干净才提交
-        if [ -n "$LAST_STATE" ] && [ "$CURRENT_STATE" != "clean" ] && [ "$CURRENT_STATE" != "$LAST_STATE" ]; then
+        UPDATE_STATE=1   # 本轮是否用 CURRENT_STATE 覆盖 LAST_STATE（失败时保持旧值以触发重试）
+        # 状态有变化且非干净才提交
+        if [ "$CURRENT_STATE" != "clean" ] && [ "$CURRENT_STATE" != "$LAST_STATE" ] && [ "$FAIL_COUNT" -lt "$MAX_FAILS" ]; then
             sleep 2  # 防抖：等编辑器/脚本写完
             ADD_ARGS=(add -A -- .)
             for p in "${STAGE_EXCLUDES[@]}"; do
-                ADD_ARGS+=(":(exclude)$p")
+                # 必须用 glob magic：字面量 :(exclude) 命中被 .gitignore 忽略的文件时
+                # git add 会直接报错退出（导致自动提交整体失效），且无法覆盖目录内文件
+                ADD_ARGS+=(":(exclude,glob)**/$p" ":(exclude,glob)**/$p/**")
             done
-            git "${ADD_ARGS[@]}"
-            if ! git diff --cached --quiet; then
-                CHANGED=$(git diff --cached --stat | tail -1)
-                git commit -m "auto: $(date '+%Y-%m-%d %H:%M:%S') - $CHANGED" --quiet
-                echo "[$(date '+%H:%M:%S')] ✅ auto commit" >> auto-commit.log
+            if git "${ADD_ARGS[@]}"; then
+                if ! git diff --cached --quiet; then
+                    CHANGED=$(git diff --cached --stat | tail -1)
+                    COMMIT_MSG="auto: $(date '+%Y-%m-%d %H:%M:%S') - $CHANGED"
+                    if COMMIT_OUT=$(git commit -m "$COMMIT_MSG" --quiet 2>&1); then
+                        echo "[$(date '+%H:%M:%S')] ✅ auto commit" >> auto-commit.log
+                        FAIL_COUNT=0
+                        CURRENT_STATE=$(current_state)  # 提交后重取状态，避免下轮误判
+                    else
+                        # 提交失败：记真实错误，且不更新 LAST_STATE，下一轮自然重试
+                        FAIL_COUNT=$((FAIL_COUNT + 1))
+                        UPDATE_STATE=0
+                        ERR_TEXT=$(printf '%s' "$COMMIT_OUT" | tr '\n' ' ' | cut -c1-200)
+                        [ -n "$ERR_TEXT" ] || ERR_TEXT="git commit 返回非 0 且无错误输出（常见原因: 缺少 user.email/user.name、pre-commit hook 拒绝）"
+                        echo "[$(date '+%H:%M:%S')] ❌ 提交失败: $ERR_TEXT" >> auto-commit.log
+                    fi
+                else
+                    FAIL_COUNT=0
+                fi
+            else
+                FAIL_COUNT=$((FAIL_COUNT + 1))
+                UPDATE_STATE=0
+                echo "[$(date '+%H:%M:%S')] ❌ 暂存失败: git add 返回非 0" >> auto-commit.log
             fi
-            CURRENT_STATE=$(current_state)  # 提交后重取状态，避免下轮误判
         fi
-        LAST_STATE="$CURRENT_STATE"
+
+        if [ "$FAIL_COUNT" -ge "$MAX_FAILS" ]; then
+            # 连续失败达上限：退避后再重试（日志不刷屏，也不放弃重试）
+            echo "[$(date '+%H:%M:%S')] ⚠️ 连续 ${FAIL_COUNT} 次自动提交失败，退避 ${BACKOFF} 秒后重试" >> auto-commit.log
+            FAIL_COUNT=0
+            UPDATE_STATE=0
+            sleep "$BACKOFF"
+        fi
+
+        if [ "$UPDATE_STATE" -eq 1 ]; then
+            LAST_STATE="$CURRENT_STATE"
+        fi
         sleep "$INTERVAL"
     done
 ) &
