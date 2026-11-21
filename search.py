@@ -16,11 +16,14 @@ import urllib.parse
 import re
 import json
 import os
+from pathlib import Path
 from html import unescape
 from datetime import datetime
 
 SEARXNG_URL = os.environ.get('SEARXNG_URL', 'http://127.0.0.1:8888')
-HISTORY_FILE = 'search_history.json'
+# 历史文件固定落在脚本同目录，避免从任意目录调用时在当前目录散落历史文件
+BASE_DIR = Path(__file__).resolve().parent
+HISTORY_FILE = BASE_DIR / "search_history.json"
 
 SEARCH_ENGINES = {
     'baidu': '百度',
@@ -167,8 +170,9 @@ def search_sogou(query, num=5):
 
 def save_history(query, results, path_used, engine, history_file=HISTORY_FILE):
     """保存搜索历史：除 query 外记录来源路径、引擎和结果 URL，便于回查"""
+    history_file = Path(history_file)
     history = []
-    if os.path.exists(history_file):
+    if history_file.exists():
         try:
             with open(history_file, 'r', encoding='utf-8') as f:
                 history = json.load(f)
@@ -188,8 +192,20 @@ def save_history(query, results, path_used, engine, history_file=HISTORY_FILE):
     # 只保留最近50条
     history = history[:50]
 
-    with open(history_file, 'w', encoding='utf-8') as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
+    # 原子写：先写 .tmp 再 os.replace 替换，避免写到一半崩溃损坏历史文件
+    tmp_file = history_file.with_name(history_file.name + ".tmp")
+    try:
+        with open(tmp_file, 'w', encoding='utf-8') as f:
+            json.dump(history, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_file, history_file)
+    except OSError as e:
+        print(f"⚠️  历史记录保存失败: {e}", file=sys.stderr)
+        try:
+            tmp_file.unlink()
+        except OSError:
+            pass
 
 # ---------------- 主流程 ----------------
 

@@ -6,18 +6,27 @@
 import json
 import os
 import sys
+from pathlib import Path
 
-HISTORY_FILE = 'search_history.json'
+# 历史文件与 search.py 保持一致：固定在脚本同目录
+BASE_DIR = Path(__file__).resolve().parent
+HISTORY_FILE = BASE_DIR / "search_history.json"
 
 def main():
     num = int(sys.argv[1]) if len(sys.argv) > 1 else 10
-    
-    if not os.path.exists(HISTORY_FILE):
+
+    if not HISTORY_FILE.exists():
         print("📭 暂无搜索历史")
         return
-    
-    with open(HISTORY_FILE, 'r', encoding='utf-8') as f:
-        history = json.load(f)
+
+    try:
+        with open(HISTORY_FILE, 'r', encoding='utf-8') as f:
+            history = json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"⚠️  历史文件损坏或不可读: {HISTORY_FILE}")
+        print(f"   原因: {e}")
+        print(f"   重置方法: 删除该文件后重新搜索即可 —— rm '{HISTORY_FILE}'")
+        return
     
     if not history:
         print("📭 暂无搜索历史")
